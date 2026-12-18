@@ -40,7 +40,7 @@ const TABS = [
       { key: 'hideMission', icon: 'target', title: 'Monthly Mission', sub: 'Блок миссии сезона' },
     ],
   },
-  { id: 'settings', name: 'Настройки', desc: 'Настрой внешний вид расширения', items: [] },
+  { id: 'settings', name: 'Настройки', desc: 'Внешний вид, анти-тильт, контекст и временный показ', items: [] },
 ];
 
 const THEME_COLORS = [
@@ -89,7 +89,7 @@ function renderTabs() {
   $('tabs').innerHTML = TABS.map((t) => {
     const keys = t.items.flatMap((i) => i.children ? i.children.map((child) => child.key) : [i.key]);
     const on = keys.filter((key) => state[key]).length;
-    return `<button role="tab" data-tab="${t.id}" class="${t.id === state.popupTab ? 'active' : ''}">
+    return `<button type="button" role="tab" aria-selected="${t.id === state.popupTab}" data-tab="${t.id}" class="${t.id === state.popupTab ? 'active' : ''}">
       ${t.name}${keys.length ? `<span class="count">${on}/${keys.length}</span>` : ''}</button>`;
   }).join('');
 }
@@ -112,6 +112,7 @@ function renderPanel() {
   const tab = TABS.find((t) => t.id === state.popupTab) || TABS[0];
   if (tab.id === 'settings') {
     $('panel').innerHTML = `<div class="tab-desc">${tab.desc}</div>${settingsBlock()}`;
+    updateRevealStatus();
     return;
   }
   $('panel').innerHTML = `<div class="tab-desc">${tab.desc}</div>` + tab.items.map((i) => i.children
@@ -171,26 +172,38 @@ function settingsBlock() {
     </section>`;
 }
 
+let revealInFlight = false;
+
+function pluralAttempts(n) {
+  if (n === 1) return 'попытка';
+  if (n >= 2 && n <= 4) return 'попытки';
+  return 'попыток';
+}
+
 function updateRevealStatus() {
   const status = $('reveal-status');
   const button = $('panel').querySelector('[data-reveal]');
   if (!status || !button) return;
   const remaining = Math.max(0, MAX_REVEALS - (Number(state.revealCount) || 0));
   const seconds = Math.max(0, Math.ceil((Number(state.revealUntil) - Date.now()) / 1000));
-  button.disabled = seconds > 0 || remaining === 0 || !state.enabled;
+  button.disabled = revealInFlight || seconds > 0 || remaining === 0 || !state.enabled;
   button.textContent = seconds > 0 ? `Всё показано · ${seconds} сек.` : 'Показать всё на 30 секунд';
   status.textContent = !state.enabled
     ? 'Сначала включи расширение.'
     : seconds > 0
-      ? `После показа останется ${remaining} ${remaining === 1 ? 'попытка' : 'попытки'}.`
+      ? `После показа останется ${remaining} ${pluralAttempts(remaining)}.`
       : remaining > 0
         ? `Осталось показов: ${remaining} из ${MAX_REVEALS}.`
         : 'Лимит показов на эту сессию исчерпан.';
 }
 
 function revealAllTemporarily() {
+  if (revealInFlight || !state.enabled) return;
+  revealInFlight = true;
+  updateRevealStatus();
   chrome.storage.local.get(['revealCount', 'revealUntil'], (stored) => {
     if (chrome.runtime.lastError) {
+      revealInFlight = false;
       state.revealError = `Не удалось проверить лимит: ${chrome.runtime.lastError.message}`;
       render();
       return;
@@ -198,28 +211,33 @@ function revealAllTemporarily() {
     const count = Number(stored.revealCount) || 0;
     const until = Number(stored.revealUntil) || 0;
     if (until > Date.now()) {
+      revealInFlight = false;
       state.revealUntil = until;
       updateRevealStatus();
       return;
     }
     if (count >= MAX_REVEALS) {
+      revealInFlight = false;
       state.revealCount = count;
       state.revealError = 'Лимит показов на эту сессию исчерпан.';
       render();
       return;
     }
+    const nextCount = count + 1;
+    const nextUntil = Date.now() + REVEAL_DURATION_MS;
     state.revealError = '';
     chrome.storage.local.set({
-      revealCount: count + 1,
-      revealUntil: Date.now() + REVEAL_DURATION_MS,
+      revealCount: nextCount,
+      revealUntil: nextUntil,
     }, () => {
+      revealInFlight = false;
       if (chrome.runtime.lastError) {
         state.revealError = `Не удалось показать данные: ${chrome.runtime.lastError.message}`;
         render();
         return;
       }
-      state.revealCount = count + 1;
-      state.revealUntil = Date.now() + REVEAL_DURATION_MS;
+      state.revealCount = nextCount;
+      state.revealUntil = nextUntil;
       render();
     });
   });
@@ -259,8 +277,8 @@ function scopeBlock() {
     <div class="scope ${ELO_KEYS.some((key) => state[key]) ? '' : 'off'}">
       <div class="includes-head">Чей ELO скрывать</div>
       <div class="seg">
-        <button data-scope="all" class="${mine ? '' : 'active'}">Весь ELO</button>
-        <button data-scope="mine" class="${mine ? 'active' : ''}">Только мой</button>
+        <button type="button" data-scope="all" aria-pressed="${!mine}" class="${mine ? '' : 'active'}">Весь ELO</button>
+        <button type="button" data-scope="mine" aria-pressed="${mine}" class="${mine ? 'active' : ''}">Только мой</button>
       </div>
       ${mine ? `
       <div class="acc">
@@ -287,13 +305,19 @@ function renderHeader() {
   const on = KEYS.filter((k) => state[k]).length;
   $('enabled').checked = state.enabled;
   document.body.classList.toggle('disabled', !state.enabled);
+  for (const id of ['presets', 'tabs', 'panel']) {
+    const el = $(id);
+    if (el) el.inert = !state.enabled;
+  }
   $('status').innerHTML = state.enabled
     ? `Скрыто <b>${on}</b> из ${KEYS.length}`
     : 'Выключено — всё видно';
   // Подсветка пресета, совпадающего с текущими настройками
   document.querySelectorAll('[data-preset]').forEach((b) => {
     const p = PRESETS[b.dataset.preset];
-    b.classList.toggle('active', KEYS.every((k) => p[k] === state[k]));
+    const active = p && KEYS.every((k) => p[k] === state[k]);
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(Boolean(active)));
   });
 }
 
@@ -319,7 +343,7 @@ function save(changes) {
 $('enabled').addEventListener('change', (e) => save({ enabled: e.target.checked }));
 $('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tab]');
-  if (b) save({ popupTab: b.dataset.tab });
+  if (b && b.dataset.tab !== state.popupTab) save({ popupTab: b.dataset.tab });
 });
 $('panel').addEventListener('change', (e) => {
   const key = e.target.dataset.key;
@@ -334,7 +358,7 @@ $('panel').addEventListener('change', (e) => {
 $('panel').addEventListener('click', (e) => {
   if (e.target.closest('[data-reveal]')) revealAllTemporarily();
   const b = e.target.closest('[data-scope]');
-  if (b) save({ eloScope: b.dataset.scope });
+  if (b && b.dataset.scope !== state.eloScope) save({ eloScope: b.dataset.scope });
   const colorButton = e.target.closest('[data-accent-color]');
   if (colorButton) setAccentColor(colorButton.dataset.accentColor);
   if (e.target.closest('[data-reset-account]')) {
@@ -351,7 +375,7 @@ $('panel').addEventListener('click', (e) => {
 });
 $('presets').addEventListener('click', (e) => {
   const b = e.target.closest('[data-preset]');
-  if (b) save({ enabled: true, ...PRESETS[b.dataset.preset] });
+  if (b && PRESETS[b.dataset.preset]) save({ enabled: true, ...PRESETS[b.dataset.preset] });
 });
 $('panel').addEventListener('input', (e) => {
   if (e.target.id === 'accent-color-picker') applyAccentColor(e.target.value);
@@ -378,13 +402,24 @@ chrome.storage.local.get(null, (stored) => {
 chrome.storage.local.remove('nickname');
 // Аккаунт мог определиться, пока попап открыт
 chrome.storage.onChanged.addListener((ch) => {
-  if (ch.autoNickname) state.autoNickname = ch.autoNickname.newValue || '';
-  if (ch.revealCount) state.revealCount = Number(ch.revealCount.newValue) || 0;
-  if (ch.revealUntil) state.revealUntil = Number(ch.revealUntil.newValue) || 0;
+  let changed = false;
+  if (ch.autoNickname) { state.autoNickname = ch.autoNickname.newValue || ''; changed = true; }
+  if (ch.revealCount) { state.revealCount = Number(ch.revealCount.newValue) || 0; changed = true; }
+  if (ch.revealUntil) { state.revealUntil = Number(ch.revealUntil.newValue) || 0; changed = true; }
   if (ch.accentColor) {
     state.accentColor = isHexColor(ch.accentColor.newValue) ? ch.accentColor.newValue : defaults.accentColor;
     applyAccentColor(state.accentColor);
+    changed = true;
   }
-  if (ch.autoNickname || ch.revealCount || ch.revealUntil || ch.accentColor) render();
+  for (const key of ['enabled', 'eloScope', 'popupTab', ...KEYS, ...CONTEXTS.map((c) => c.key)]) {
+    if (ch[key] && ch[key].newValue !== undefined) {
+      state[key] = ch[key].newValue;
+      changed = true;
+    }
+  }
+  if (changed) {
+    state.hideElo = ELO_KEYS.every((key) => state[key]);
+    render();
+  }
 });
 setInterval(updateRevealStatus, 1000);
