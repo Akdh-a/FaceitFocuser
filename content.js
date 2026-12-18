@@ -175,8 +175,11 @@
   let detectTimer = 0;
 
   const setAutoNick = (nick) => {
-    if (!nick || nick === current.autoNickname) return;
-    chrome.storage.local.set({ autoNickname: nick }); // вернётся через onChanged → apply
+    const clean = String(nick || '').trim().toLowerCase();
+    if (!clean || clean === current.autoNickname) return;
+    chrome.storage.local.set({ autoNickname: clean }, () => {
+      if (chrome.runtime.lastError) console.error('FACEIT Focus: failed to save autoNickname', chrome.runtime.lastError);
+    });
   };
 
   const detectNick = () => {
@@ -319,6 +322,7 @@
   // Скрываем саму вкладку/кнопку с надписью "Monthly Ladder" (небольшой блок вокруг текста).
   const processLadder = (el) => {
     let tab = el.closest('a, button, [role="tab"], li');
+    if (tab && shortText(tab, 80) === null) tab = null;
     if (!tab) {
       // Поднимаемся только через обёртки, у которых тот же самый текст
       const label = (el.textContent || '').trim();
@@ -626,6 +630,8 @@
   }).observe(root, { childList: true, subtree: true, characterData: true });
 
   queue(root);
+  window.addEventListener('popstate', () => { if (updateOwnPage()) apply({}); });
+  window.addEventListener('hashchange', () => { if (updateOwnPage()) apply({}); });
 
   // ── Настройки из попапа ──
   // true = скрывать. Для выключенного пункта на <html> ставится data-show-<имя>,
@@ -646,7 +652,6 @@
     contextMatch: 'default',
     revealUntil: 0,
     eloScope: 'all',    // 'all' — скрывать весь ELO, 'mine' — только свой (ELO других игроков видно)
-    nickname: '',       // ник, указанный вручную (необязательно)
     autoNickname: '',   // ник, определённый автоматически
   };
   // Какие атрибуты data-show-* ставит каждая настройка, когда она выключена
@@ -667,25 +672,23 @@
       match: 'contextMatch',
     }[root.getAttribute('data-elo-context')];
     const mode = key && current[key];
-    return ['default', 'levelOnly', 'antiTilt', 'hide', 'show'].includes(mode) ? mode : 'default';
+    return ['default', 'levelOnly', 'hide', 'show'].includes(mode) ? mode : 'default';
   };
   const settingHidden = (key) => {
     if (!current.enabled || Number(current.revealUntil) > Date.now()) return false;
     const mode = contextMode();
     if (mode === 'show') return false;
     if (mode === 'hide') return true;
-    if (mode === 'levelOnly' || mode === 'antiTilt') return key !== 'hideLevel';
+    if (mode === 'levelOnly') return key !== 'hideLevel';
     return Boolean(current[key]);
   };
   function nextHidden() { return settingHidden('hideNext'); }
   let revealTimer = 0;
 
   const apply = (s) => {
-    const scopeChanged = 'eloScope' in s || 'nickname' in s || 'autoNickname' in s;
+    const scopeChanged = 'eloScope' in s || 'autoNickname' in s;
     Object.assign(current, s);
-    // Ручной ник важнее; если его нет — определённый автоматически
-    ownNick = String(current.nickname || '').trim().toLowerCase() ||
-      String(current.autoNickname || '').trim().toLowerCase();
+    ownNick = String(current.autoNickname || '').trim().toLowerCase();
     if (scopeChanged) {
       lastPath = '';
     }
@@ -724,6 +727,9 @@
     const migrated = {};
     for (const key of ['hideCurrentElo', 'hideDelta', 'hideSeason', 'hideNext', 'hideBars']) {
       if (typeof stored[key] !== 'boolean') migrated[key] = legacyHideElo;
+    }
+    for (const key of ['contextProfile', 'contextLobby', 'contextMatch']) {
+      if (stored[key] === 'antiTilt') migrated[key] = 'levelOnly';
     }
     apply({ ...SETTINGS, ...stored, ...migrated });
     if (Object.keys(migrated).length) chrome.storage.local.set(migrated);
