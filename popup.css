@@ -123,7 +123,6 @@ main { padding: 10px 16px 6px; display: flex; flex-direction: column; gap: 6px; 
 .opt:hover { background: var(--card-hover); }
 .opt.on { border-color: rgba(var(--accent-rgb), 0.25); }
 .elo-group { display: flex; flex-direction: column; gap: 6px; }
-.elo-group > .opt { border-color: rgba(var(--accent-rgb), 0.25); }
 .elo-children { display: flex; flex-direction: column; gap: 5px; padding-left: 12px; }
 .opt.child { padding: 8px 10px; }
 .opt.child .opt-icon { width: 26px; height: 26px; }
@@ -141,23 +140,11 @@ main { padding: 10px 16px 6px; display: flex; flex-direction: column; gap: 6px; 
 .opt-title { font-weight: 600; }
 .opt-sub { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
 
-/* Что входит в "Скрыть ELO" */
-.includes {
-  padding: 10px 12px 4px;
-  border-radius: 10px;
-  background: var(--card);
-  opacity: 0.55;
-  transition: opacity 0.15s;
-}
-.includes.on { opacity: 1; }
+/* Заголовок секции настроек (например, «Чей ELO скрывать») */
 .includes-head {
   font-size: 10.5px; font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase;
   color: var(--muted); margin-bottom: 6px;
 }
-.inc { display: flex; align-items: center; gap: 9px; padding: 5px 0; color: #c9c9cf; font-size: 12px; }
-.inc svg { width: 14px; height: 14px; flex-shrink: 0; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.includes.on .inc svg { stroke: var(--accent); }
-.includes:not(.on) .inc span { text-decoration: line-through; text-decoration-color: #55555c; }
 
 /* Чей ELO скрывать */
 .scope {
@@ -289,16 +276,6 @@ main { padding: 10px 16px 6px; display: flex; flex-direction: column; gap: 6px; 
 .reveal-button:hover:not(:disabled) { filter: brightness(1.12); }
 .reveal-button:disabled { opacity: 0.55; cursor: default; }
 .reveal-status { color: var(--muted); font-size: 11px; }
-.nick { display: block; margin-top: 10px; }
-.nick span { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 5px; }
-.nick input {
-  width: 100%; padding: 8px 10px;
-  border-radius: 8px; border: 1px solid var(--line);
-  background: #111114; color: var(--text);
-  font: inherit; outline: none;
-  user-select: text;
-}
-.nick input:focus { border-color: var(--accent); }
 .hint { margin-top: 8px; font-size: 11.5px; color: var(--muted); line-height: 1.4; }
 
 /* Главный выключатель выключен — всё приглушено */
